@@ -73,7 +73,8 @@ update_center() {
   say "$(L '重启 center ...' 'Restarting center ...')"
   docker restart "$NAME" >/dev/null
   sleep 6
-  RUN="$(curl -fsS -m 6 http://127.0.0.1:18080/api/health 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || echo '?')"
+  RUN="$(docker exec "$NAME" sh -lc 'curl -fsS -m 6 http://127.0.0.1:18080/api/health 2>/dev/null' | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
+  RUN="${RUN:-?}"
   if [ "$RUN" = "$NEW" ]; then
     say "$(L "✅ 中心已更新到 v${NEW}（运行中已确认）。浏览器硬刷一次即可看到最新界面。" "✅ Center updated to v${NEW} (confirmed running). Hard-refresh your browser to see the new UI.")"
   else

@@ -131,7 +131,7 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 | 8080 | agent 上报入口（Caddy remote_ip allowlist → gunicorn 内部 18080）| ✅ |
 | 8799 / 8443 | agent 内置测试服（HTTP / HTTPS，节点间互测用，可自定义）| 内部探测时 |
 
-> agent 上报口（8080）与 web 端口分离：切换 web HTTPS 不影响 agent；但 8080 不再直连 gunicorn，必须命中节点 `agent_allowed_cidrs` 才会被 Caddy 放行。未授权 agent token 仍由 Flask 返回 401；IP 不在 allowlist 的请求会先在 Caddy 层 403。
+> agent 上报口（8080）与 web 端口分离：切换 web HTTPS 不影响 agent；但 8080 不再直连 gunicorn，必须命中节点 `agent_allowed_cidrs` 才会被 Caddy 放行。未授权 agent token 仍由 Flask 返回 401；IP 不在 allowlist 的请求会先在 Caddy 层 403。即使 IP 命中全局 allowlist，Flask 还会校验 token 对应节点自己的允许来源；禁用节点会撤销 8080 准入并拒绝其 token。
 
 ---
 

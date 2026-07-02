@@ -10,6 +10,8 @@ import argparse
 import json
 
 import db
+import netacl
+import webserver
 
 
 def main():
@@ -42,7 +44,16 @@ def main():
     a = p.parse_args()
 
     if a.cmd == "create-node":
-        r = db.create_node(a.name, a.label1, a.label2, a.label3, a.allow)
+        allow = netacl.normalize_agent_allowed_cidrs(a.allow, required=True)
+        candidate = netacl.merge_cidr_lists(*db.list_agent_allowed_cidrs(), allow)
+        ok, msg = webserver.apply_settings(db.get_settings(), agent_allowed_cidrs=candidate)
+        if not ok:
+            raise SystemExit("Caddy agent allowlist 热重载失败，节点未创建: " + (msg or "unknown error"))
+        try:
+            r = db.create_node(a.name, a.label1, a.label2, a.label3, allow)
+        except Exception:
+            webserver.apply_settings(db.get_settings())
+            raise
         print(json.dumps(r, ensure_ascii=False, indent=2))
         print("\n⚠ token 仅此一次显示，请保存（部署 agent 时用）")
     elif a.cmd == "list-nodes":

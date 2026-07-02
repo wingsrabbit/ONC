@@ -63,6 +63,77 @@ class AgentAllowlistTests(unittest.TestCase):
             saved = db.get_node(node["id"])
             self.assertEqual(saved["public_ip"], "31.77.185.2")
 
+    def test_node_token_is_bound_to_that_nodes_allowed_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            db, appmod = reload_backend_modules(td)
+            a = db.create_node("node-a", agent_allowed_cidrs="31.77.185.2")
+            b = db.create_node("node-b", agent_allowed_cidrs="31.77.185.3")
+            client = appmod.app.test_client()
+
+            crossed = client.post(
+                "/api/agent/report",
+                headers={
+                    "Authorization": "Bearer " + b["token"],
+                    "X-Forwarded-For": "31.77.185.2",
+                },
+                json={"resources": {}, "results": []},
+            )
+            self.assertEqual(crossed.status_code, 403)
+
+            ok = client.post(
+                "/api/agent/report",
+                headers={
+                    "Authorization": "Bearer " + b["token"],
+                    "X-Forwarded-For": "31.77.185.3",
+                },
+                json={"resources": {}, "results": []},
+            )
+            self.assertEqual(ok.status_code, 200)
+            self.assertIsNotNone(a["token"])
+
+    def test_disabled_node_token_is_rejected_and_excluded_from_caddy_allowlist(self):
+        with tempfile.TemporaryDirectory() as td:
+            db, appmod = reload_backend_modules(td)
+            node = db.create_node("node-a", agent_allowed_cidrs="31.77.185.2")
+            db.update_node(node["id"], enabled=0)
+            self.assertEqual(db.list_agent_allowed_cidrs(), [])
+
+            client = appmod.app.test_client()
+            resp = client.post(
+                "/api/agent/report",
+                headers={
+                    "Authorization": "Bearer " + node["token"],
+                    "X-Forwarded-For": "31.77.185.2",
+                },
+                json={"resources": {}, "results": []},
+            )
+            self.assertEqual(resp.status_code, 403)
+            self.assertIn("disabled", resp.get_json()["error"])
+
+    def test_disabling_node_reloads_caddy_without_that_nodes_cidr(self):
+        with tempfile.TemporaryDirectory() as td:
+            db, appmod = reload_backend_modules(td)
+            db.create_user("admin", "strong-password", role="admin", created_by="test")
+            a = db.create_node("node-a", agent_allowed_cidrs="31.77.185.2")
+            db.create_node("node-b", agent_allowed_cidrs="31.77.185.3")
+            seen = []
+            sys.modules["api"].webserver.apply_settings = (
+                lambda settings, agent_allowed_cidrs=None: (seen.append(agent_allowed_cidrs) or (True, "ok"))
+            )
+
+            client = appmod.app.test_client()
+            token = client.post("/api/auth/login", json={
+                "username": "admin",
+                "password": "strong-password",
+            }).get_json()["token"]
+            resp = client.patch(
+                "/api/nodes/" + a["id"],
+                json={"enabled": 0},
+                headers={"Authorization": "Bearer " + token},
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(seen[-1], ["31.77.185.3/32"])
+
     def test_legacy_public_ip_migrates_to_agent_allowed_cidrs(self):
         with tempfile.TemporaryDirectory() as td:
             os.makedirs(td, exist_ok=True)

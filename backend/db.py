@@ -311,7 +311,7 @@ def delete_node(nid):
 def list_agent_allowed_cidrs():
     with get_conn() as c:
         rows = c.execute(
-            "SELECT agent_allowed_cidrs FROM nodes WHERE agent_allowed_cidrs IS NOT NULL "
+            "SELECT agent_allowed_cidrs FROM nodes WHERE enabled=1 AND agent_allowed_cidrs IS NOT NULL "
             "AND TRIM(agent_allowed_cidrs)<>''"
         ).fetchall()
     return netacl.merge_cidr_lists(*[r["agent_allowed_cidrs"] for r in rows])

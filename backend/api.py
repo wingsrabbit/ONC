@@ -154,6 +154,10 @@ def require_node(f):
         node = db.get_node_by_token(token) if token else None
         if not node:
             return jsonify({"error": "invalid node token"}), 401
+        if not node.get("enabled"):
+            return jsonify({"error": "node disabled"}), 403
+        if netacl.public_ip_matches_allowed(_client_ip(), node.get("agent_allowed_cidrs")) is not True:
+            return jsonify({"error": "source IP not allowed for this node"}), 403
         g.node = node
         return f(*a, **k)
     return w
@@ -337,10 +341,23 @@ def public_task_history(tid):
 
 
 # ----------------------------- 节点（admin）-----------------------------
-def _agent_cidr_candidate(add=None, update_id=None, update_cidrs=None, delete_id=None):
+def _boolish(v, default=False):
+    if v is None:
+        return default
+    if isinstance(v, str):
+        return v.strip().lower() not in ("", "0", "false", "off", "no")
+    return bool(v)
+
+
+def _agent_cidr_candidate(add=None, update_id=None, update_cidrs=None, update_enabled=None, delete_id=None):
     items = []
     for n in db.list_nodes():
         if n["id"] == delete_id:
+            continue
+        enabled = _boolish(n.get("enabled"), default=True)
+        if n["id"] == update_id and update_enabled is not None:
+            enabled = _boolish(update_enabled, default=enabled)
+        if not enabled:
             continue
         if n["id"] == update_id and update_cidrs is not None:
             items.append(update_cidrs)
@@ -402,6 +419,7 @@ def admin_update_node(nid):
     candidate = _agent_cidr_candidate(
         update_id=nid,
         update_cidrs=b.get("agent_allowed_cidrs", old.get("agent_allowed_cidrs") or ""),
+        update_enabled=b.get("enabled"),
     )
     err = _apply_agent_caddy(candidate)
     if err:
