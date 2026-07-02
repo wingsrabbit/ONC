@@ -36,7 +36,7 @@ done
 
 if [ -z "$SERVER" ] || [ -z "$TOKEN" ]; then
   echo "$(L '用法：install-agent.sh -s http://MASTER_IP:8080 -t NODE_TOKEN' 'Usage: install-agent.sh -s http://MASTER_IP:8080 -t NODE_TOKEN')"
-  echo "$(L '（-s 与 -t 来自管理端「节点管理 → 新增节点」）' '(-s and -t come from the admin Nodes page → Add node)')"
+  echo "$(L '（-s 与 -t 来自管理端「节点管理 → 新增节点」；若走 8080，请先填写允许上报来源 IP/CIDR）' '(-s and -t come from admin Nodes → Add node; for 8080, configure the allowed source IP/CIDR first)')"
   exit 1
 fi
 
@@ -81,6 +81,7 @@ cat <<EOF
 ============================================================
  ✅ agent 已启动，约 10s 后该节点会在管理端「节点管理」转为在线。
     上报中心 : ${SERVER}
+    若使用 8080：请确认本机公网 IP 已在中心节点允许来源内。
     互测端口 : HTTP ${HTTP_P} / HTTPS ${HTTPS_P} / UDP ${UDP_P}
  排查：docker logs -f ${NAME}   |   重启：docker restart ${NAME}
 ============================================================
@@ -91,6 +92,7 @@ cat <<EOF
 ============================================================
  ✅ agent started; the node turns online in the admin Nodes page in ~10s.
     Reports to : ${SERVER}
+    If using 8080: ensure this host's public IP is in the node allowlist.
     Test ports : HTTP ${HTTP_P} / HTTPS ${HTTPS_P} / UDP ${UDP_P}
  Debug: docker logs -f ${NAME}   |   Restart: docker restart ${NAME}
 ============================================================

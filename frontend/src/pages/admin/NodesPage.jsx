@@ -21,6 +21,8 @@ function normNode(n) {
     label_1: n.label_1 || "", label_2: n.label_2 || "", label_3: n.label_3 || "",
     enabled: !!n.enabled, status: n.status, last_seen: n.last_seen,
     public_hidden: !!n.public_hidden,
+    agent_allowed_cidrs: n.agent_allowed_cidrs || "",
+    agent_ip_allowed: n.agent_ip_allowed,
     version: n.agent_version || "—", ip: n.public_ip || "—",
   };
 }
@@ -102,7 +104,7 @@ export function NodesPage() {
             <thead>
               <tr>
                 <th>ID</th><th>名称</th><th>状态</th><th>启用</th>
-                <th>标签 1</th><th>标签 2</th><th>标签 3</th><th>版本</th><th>IP</th>
+                <th>标签 1</th><th>标签 2</th><th>标签 3</th><th>版本</th><th>允许来源</th><th>最近上报 IP</th>
                 <th style={{ textAlign: "right" }}>操作</th>
               </tr>
             </thead>
@@ -115,7 +117,7 @@ export function NodesPage() {
                     <Tag tone={n.status === "online" ? "green" : "red"} dot>{n.status === "online" ? "在线" : "离线"}</Tag>
                     {n.status !== "online" && (
                       <div className="faint" style={{ fontSize: 11, marginTop: 4, display: "flex", alignItems: "center", gap: 3, cursor: "help" }}
-                        title="排查方向：① 目标服务器上 docker ps 看 nc-agent 是否在运行/反复重启；② 是否点过本行「部署」(会重置 Token，旧探针随即失效、需用新命令重新部署)；③ 探针到 center(:8080) 的网络 / 防火墙。">
+                        title="排查方向：① 目标服务器上 docker ps 看 nc-agent 是否在运行/反复重启；② 是否点过本行「部署」(会重置 Token，旧探针随即失效、需用新命令重新部署)；③ 探针到 center(:8080) 的网络 / 防火墙 / 允许来源 allowlist。">
                         <Ic name="warnTri" size={11} />最后上报 {relAgo(n.last_seen)}
                       </div>
                     )}
@@ -125,7 +127,18 @@ export function NodesPage() {
                   <td className="muted">{n.label_2 || "—"}</td>
                   <td className="muted">{n.label_3 || "—"}</td>
                   <td className="mono faint" style={{ fontSize: 12 }}>{n.version}</td>
-                  <td className="mono faint" style={{ fontSize: 12 }}>{n.ip}</td>
+                  <td className="mono faint" style={{ fontSize: 12, whiteSpace: "pre-line", maxWidth: 180 }}>
+                    {n.agent_allowed_cidrs || <Tag tone="red">未配置</Tag>}
+                  </td>
+                  <td className="mono faint" style={{ fontSize: 12 }}>
+                    <div>{n.ip}</div>
+                    {n.agent_ip_allowed === false && (
+                      <div className="row gap-4" style={{ color: "var(--amber)", marginTop: 4, fontFamily: "var(--font-sans)", fontSize: 11, fontWeight: 600 }}
+                        title="最近一次上报看到的公网 IP 不在允许来源 IP/CIDR 内；8080 入口可能会拒绝该节点。">
+                        <Ic name="warnTri" size={11} />来源不匹配
+                      </div>
+                    )}
+                  </td>
                   <td>
                     <div className="actions" style={{ justifyContent: "flex-end" }}>
                       <RowBtn icon="power" label={n.enabled ? "禁用" : "启用"} onClick={() => toggle(n)} />
@@ -163,15 +176,17 @@ export function NodesPage() {
 /* —— 节点 新增 弹窗 —— */
 function NodeFormModal({ onClose, onCreate }) {
   const [name, setName] = useState("");
+  const [allowed, setAllowed] = useState("");
   const [labels, setLabels] = useState(["", "", ""]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     if (!name.trim()) { setErr("请输入节点名称"); return; }
+    if (!allowed.trim()) { setErr("请输入允许上报来源 IP/CIDR"); return; }
     setBusy(true); setErr("");
     try {
-      await onCreate({ name: name.trim(), label_1: labels[0].trim(), label_2: labels[1].trim(), label_3: labels[2].trim() });
+      await onCreate({ name: name.trim(), agent_allowed_cidrs: allowed.trim(), label_1: labels[0].trim(), label_2: labels[1].trim(), label_3: labels[2].trim() });
       onClose();
     } catch (e) {
       setErr(e.message || "添加失败");
@@ -186,6 +201,13 @@ function NodeFormModal({ onClose, onCreate }) {
       <div className="field">
         <label className="req">节点名称</label>
         <input className={"input" + (err && !name ? " error" : "")} value={name} onChange={(e) => { setName(e.target.value); setErr(""); }} placeholder="如 香港-CN2-02" autoFocus />
+      </div>
+      <div className="field">
+        <label className="req">允许上报来源 IP/CIDR</label>
+        <textarea className={"input" + (err && !allowed ? " error" : "")} rows={3} value={allowed}
+          onChange={(e) => { setAllowed(e.target.value); setErr(""); }}
+          placeholder={"如 31.77.185.2 或 31.77.185.0/24\n多个值可用逗号或换行分隔"} />
+        <div className="hint">8080 agent 入口由 Caddy 按这里的 IP/CIDR 放行；最近上报 IP 只是观测值，不再作为准入配置。</div>
       </div>
       <div className="row gap-12">
         {["标签 1", "标签 2", "标签 3"].map((l, i) => (
@@ -203,6 +225,7 @@ function NodeFormModal({ onClose, onCreate }) {
 /* —— 节点 编辑 弹窗（名称 / 标签 / 公开脱敏） —— */
 function NodeEditModal({ node, onClose, onSave }) {
   const [name, setName] = useState(node.name || "");
+  const [allowed, setAllowed] = useState(node.agent_allowed_cidrs || "");
   const [labels, setLabels] = useState([node.label_1 || "", node.label_2 || "", node.label_3 || ""]);
   const [hidden, setHidden] = useState(!!node.public_hidden);
   const [err, setErr] = useState("");
@@ -210,9 +233,10 @@ function NodeEditModal({ node, onClose, onSave }) {
 
   const submit = async () => {
     if (!name.trim()) { setErr("请输入节点名称"); return; }
+    if (!allowed.trim()) { setErr("请输入允许上报来源 IP/CIDR"); return; }
     setBusy(true); setErr("");
     try {
-      await onSave({ name: name.trim(), label_1: labels[0].trim(), label_2: labels[1].trim(), label_3: labels[2].trim(), public_hidden: hidden ? 1 : 0 });
+      await onSave({ name: name.trim(), agent_allowed_cidrs: allowed.trim(), label_1: labels[0].trim(), label_2: labels[1].trim(), label_3: labels[2].trim(), public_hidden: hidden ? 1 : 0 });
       onClose();
     } catch (e) { setErr(e.message || "保存失败"); setBusy(false); }
   };
@@ -224,6 +248,13 @@ function NodeEditModal({ node, onClose, onSave }) {
       <div className="field">
         <label className="req">节点名称</label>
         <input className={"input" + (err && !name ? " error" : "")} value={name} onChange={(e) => { setName(e.target.value); setErr(""); }} autoFocus />
+      </div>
+      <div className="field">
+        <label className="req">允许上报来源 IP/CIDR</label>
+        <textarea className={"input" + (err && !allowed ? " error" : "")} rows={3} value={allowed}
+          onChange={(e) => { setAllowed(e.target.value); setErr(""); }}
+          placeholder={"如 31.77.185.2 或 31.77.185.0/24\n多个值可用逗号或换行分隔"} />
+        <div className="hint">修改后会立即重载 Caddy allowlist。若与最近上报 IP 不匹配，8080 入口会拒绝该节点。</div>
       </div>
       <div className="row gap-12">
         {["标签 1", "标签 2", "标签 3"].map((l, i) => (
@@ -260,6 +291,7 @@ function TokenModal({ node, onClose }) {
         <label>在目标探针机上执行（一行命令）</label>
         <CodeBlock>{snippet}</CodeBlock>
       </div>
+      <div className="field hint" style={{ marginTop: 10, marginBottom: 0 }}>如果命令使用 <span className="mono">http://中心:8080</span>，请确认该节点公网 IP 已写入「允许上报来源 IP/CIDR」；否则 Caddy 会在 Flask 鉴权前直接拒绝。</div>
       <div className="field hint" style={{ marginTop: 10, marginBottom: 0 }}>脚本会自动安装 Docker、拉取并构建探针、以 <span className="mono">--net=host --cap-add=NET_RAW</span> 运行；约 10s 后该节点转为在线。（如已自带镜像，也可参照 README 手动 <span className="mono">docker run</span>。）</div>
     </Modal>
   );

@@ -54,11 +54,11 @@
             80 / 443 │  Caddy (TLS 终止 / 自动证书)             │
         ┌───────────▼──────────────────────────────────────────┴──┐
         │   Center  ·  单容器 (supervisord)                        │
-        │   Caddy  ⇄  gunicorn (Flask: API + 收上报 + 服务前端)     │
+        │   Caddy  ⇄  gunicorn 127.0.0.1:18080 (Flask/API/静态页)   │
         │                         ⇩                                │
         │                    SQLite (配置 + 时序)                  │
         └───────────▲──────────────────────────────────────────────┘
-            8080     │  agent 上报 / 管理兜底（明文，独立于 web TLS，始终可用）
+            8080     │  agent 上报（Caddy remote_ip allowlist）
         ┌────────────┼─────────────┬─────────────┐
         ▼            ▼             ▼
     ┌───────┐    ┌───────┐     ┌───────┐
@@ -67,7 +67,7 @@
         └──── 互相探测 ICMP/TCP/UDP/HTTP/HTTPS ────┘   +   对外目标 HTTP/DNS/UDP
 ```
 
-- **Center**：单 Docker 镜像（多阶段：Node 构建前端 → Python 运行 + 内嵌 Caddy）。`supervisord` 同容器拉起 `gunicorn`（应用，8080）与 `caddy`（web，80/443，反代到 8080）。存储用 **SQLite**，架构精简（无需独立时序库 / 外置 nginx / WebSocket）。
+- **Center**：单 Docker 镜像（多阶段：Node 构建前端 → Python 运行 + 内嵌 Caddy）。`supervisord` 同容器拉起内部 `gunicorn`（127.0.0.1:18080）与公网 `caddy`（80/443/8080，反代到 18080）。8080 agent 入口由 Caddy 按节点允许来源 IP/CIDR 放行。存储用 **SQLite**，架构精简（无需独立时序库 / 外置 nginx / WebSocket）。
 - **Agent**：装在每台被监控机，周期性拉任务 → 执行探测 + 采资源 → HTTP POST 上报。内置测试服务（HTTP/HTTPS/UDP echo），使节点间可互测应用层协议。
 
 ---
@@ -97,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 
 - 公开页：`http://你的IP`
 - 管理端：`http://你的IP/admin` —— **首次打开进入「初次安装向导」**，设置管理员用户名 / 密码 + 站点信息（含**自定义后台路径**）后即可使用
-- Agent 口：`http://你的IP:8080`（从机用此地址上报）
+- Agent 口：`http://你的IP:8080`（从机用此地址上报；由 Caddy 按节点允许来源 IP/CIDR 放行）
 
 > 自定义端口：在命令里加环境变量，例如 `… | sudo TNC_HTTP_PORT=8000 bash`。
 > 无人值守（跳过向导、直接预置管理员）：再加 `TNC_ADMIN_USER=…  TNC_ADMIN_PASS=…`。
@@ -106,7 +106,7 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 
 ## 快速开始 — Slave（节点）
 
-1. 先在管理端 **节点管理 → 新增节点**，复制该节点的 **Token**。
+1. 先在管理端 **节点管理 → 新增节点**，填写该节点的 **允许上报来源 IP/CIDR**（单 IP 或 CIDR，多个可用逗号 / 换行），再复制该节点的 **Token**。
 2. 在**被监控机**上一行命令安装（`-s` 填中心 agent 地址，`-t` 填 Token）：
 
 ```bash
@@ -115,6 +115,8 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 ```
 
 约 10 秒后该节点在管理端转为「在线」。之后在 **任务管理** 里给它配探测任务即可。
+
+> `public_ip` 是中心最近一次从 agent 上报看到的公网 IP，仅作观测；真正控制 8080 准入的是节点里的 `agent_allowed_cidrs`。如果使用 `http://中心IP:8080`，请先确认该节点来源 IP 已在 allowlist 中；否则请求会在 Caddy 层被 403 拒绝，无法到达 Flask。
 
 > 互测端口被屏蔽时可自定义：命令前加 `TNC_TEST_HTTP_PORT=9001 TNC_TEST_HTTPS_PORT=9002 TNC_TEST_UDP_PORT=9001`。
 
@@ -126,10 +128,10 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 |------|------|------|
 | 80   | 浏览器 web（Caddy）/ Let's Encrypt HTTP-01 验证 | ✅ |
 | 443  | 浏览器 HTTPS（Caddy，开启 HTTPS 后生效）| HTTPS 时 ✅ |
-| 8080 | agent 上报 + 管理兜底（gunicorn 直连，明文，独立于 web TLS）| ✅ |
+| 8080 | agent 上报入口（Caddy remote_ip allowlist → gunicorn 内部 18080）| ✅ |
 | 8799 / 8443 | agent 内置测试服（HTTP / HTTPS，节点间互测用，可自定义）| 内部探测时 |
 
-> agent 上报口（8080）与 web 端口分离：切换 web HTTPS 不影响 agent；agent 永远直连 8080。
+> agent 上报口（8080）与 web 端口分离：切换 web HTTPS 不影响 agent；但 8080 不再直连 gunicorn，必须命中节点 `agent_allowed_cidrs` 才会被 Caddy 放行。未授权 agent token 仍由 Flask 返回 401；IP 不在 allowlist 的请求会先在 Caddy 层 403。
 
 ---
 
@@ -144,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 | `上传证书` | 粘贴自有 PEM 证书 + 私钥 |
 | `自签名` | 内置自生成自签证书，适合纯 IP 测试（浏览器告警后继续访问即可）|
 
-> 无论何种模式，`http://IP:8080` 始终明文直连可用，作为管理兜底（避免证书配置失误把自己锁在门外）。
+> 无论何种模式，浏览器入口 80/443 不使用 agent IP allowlist；8080 只作为受 Caddy allowlist 保护的 agent 入口，不再作为管理兜底。
 
 ---
 
@@ -153,7 +155,7 @@ curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install
 | 模块 | 说明 |
 |------|------|
 | 仪表盘 | 节点 / 任务 / 告警 概览 |
-| 节点管理 | 增删改、启停、**编辑名称与标签**、一键生成部署命令、**公开页脱敏开关**、离线诊断 |
+| 节点管理 | 增删改、启停、**编辑名称与标签**、配置 **允许上报来源 IP/CIDR**、一键生成部署命令、**公开页脱敏开关**、离线诊断 |
 | 任务管理 | 6 协议探测任务，间隔 / 超时 / 阈值可配，启停 |
 | 告警 | 渠道（Webhook）、告警历史 |
 | 用户 | admin / readonly 角色，pbkdf2 口令 |
@@ -239,6 +241,8 @@ docker run -d --name nc-agent --restart unless-stopped \
   -e NC_SERVER=http://中心IP:8080 -e NC_TOKEN=节点TOKEN \
   nc-agent:latest
 ```
+
+> 手动部署 agent 前，也必须先在中心节点管理里填写该节点的允许来源 IP/CIDR。`http://中心IP:8080` 会先经过 Caddy allowlist；也可以把 `NC_SERVER` 设置为 `https://你的域名` 走 443。
 
 ---
 

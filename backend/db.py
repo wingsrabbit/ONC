@@ -21,6 +21,8 @@ import time
 import uuid
 from contextlib import contextmanager
 
+import netacl
+
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
 DB_PATH = os.path.join(DATA_DIR, "nc.sqlite")
 
@@ -69,6 +71,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     enabled       INTEGER DEFAULT 1,
     public_hidden INTEGER DEFAULT 0,
     pending_update INTEGER DEFAULT 0,
+    agent_allowed_cidrs TEXT DEFAULT '',
     status        TEXT DEFAULT 'offline',
     last_seen     INTEGER,
     agent_version TEXT,
@@ -176,6 +179,7 @@ _TASK_MIGRATE_COLS = [
 _NODE_MIGRATE_COLS = [
     ("public_hidden", "INTEGER DEFAULT 0"),
     ("pending_update", "INTEGER DEFAULT 0"),
+    ("agent_allowed_cidrs", "TEXT DEFAULT ''"),
 ]
 
 
@@ -195,7 +199,24 @@ def init_db():
                 c.execute(f"ALTER TABLE nodes ADD COLUMN {col} {typ}")
             except sqlite3.OperationalError:
                 pass
+        _migrate_agent_allowed_cidrs(c)
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', '3')")
     _ensure_default_admin()
+
+
+def _migrate_agent_allowed_cidrs(c):
+    rows = c.execute(
+        "SELECT id, public_ip, agent_allowed_cidrs FROM nodes "
+        "WHERE (agent_allowed_cidrs IS NULL OR TRIM(agent_allowed_cidrs)='') "
+        "AND public_ip IS NOT NULL AND TRIM(public_ip)<>''"
+    ).fetchall()
+    for row in rows:
+        try:
+            cidrs = netacl.normalize_agent_allowed_cidrs(row["public_ip"])
+        except ValueError:
+            continue
+        if cidrs:
+            c.execute("UPDATE nodes SET agent_allowed_cidrs=? WHERE id=?", (cidrs, row["id"]))
 
 
 def _ensure_default_admin():
@@ -220,15 +241,16 @@ def _effective_status(row):
 
 
 # ----------------------------- 节点 -----------------------------
-def create_node(name, label_1="", label_2="", label_3=""):
+def create_node(name, label_1="", label_2="", label_3="", agent_allowed_cidrs=""):
     """创建节点，返回 {id, token}（token 仅此一次明文返回）。"""
     nid = gen_id("n")
     token = secrets.token_urlsafe(24)
+    agent_allowed_cidrs = netacl.normalize_agent_allowed_cidrs(agent_allowed_cidrs)
     with get_conn() as c:
         c.execute(
-            "INSERT INTO nodes (id, name, token_hash, label_1, label_2, label_3, created_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (nid, name, hash_token(token), label_1, label_2, label_3, now_str()),
+            "INSERT INTO nodes (id, name, token_hash, label_1, label_2, label_3, agent_allowed_cidrs, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (nid, name, hash_token(token), label_1, label_2, label_3, agent_allowed_cidrs, now_str()),
         )
     return {"id": nid, "name": name, "token": token}
 
@@ -238,6 +260,9 @@ def list_nodes():
         rows = [dict(r) for r in c.execute("SELECT * FROM nodes ORDER BY created_at").fetchall()]
     for n in rows:
         n["status"] = _effective_status(n)   # 读时计算
+        n["agent_ip_allowed"] = netacl.public_ip_matches_allowed(
+            n.get("public_ip"), n.get("agent_allowed_cidrs")
+        )
     return rows
 
 
@@ -256,8 +281,10 @@ def get_node_by_token(token):
 
 
 def update_node(nid, **fields):
-    allowed = {"name", "label_1", "label_2", "label_3", "enabled", "public_hidden"}
+    allowed = {"name", "label_1", "label_2", "label_3", "enabled", "public_hidden", "agent_allowed_cidrs"}
     sets = {k: v for k, v in fields.items() if k in allowed}
+    if "agent_allowed_cidrs" in sets:
+        sets["agent_allowed_cidrs"] = netacl.normalize_agent_allowed_cidrs(sets["agent_allowed_cidrs"])
     if not sets:
         return
     cols = ", ".join(f"{k}=?" for k in sets)
@@ -279,6 +306,15 @@ def delete_node(nid):
         c.execute("DELETE FROM tasks WHERE source_node_id=?", (nid,))
         c.execute("DELETE FROM resources WHERE node_id=?", (nid,))
         c.execute("DELETE FROM nodes WHERE id=?", (nid,))
+
+
+def list_agent_allowed_cidrs():
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT agent_allowed_cidrs FROM nodes WHERE agent_allowed_cidrs IS NOT NULL "
+            "AND TRIM(agent_allowed_cidrs)<>''"
+        ).fetchall()
+    return netacl.merge_cidr_lists(*[r["agent_allowed_cidrs"] for r in rows])
 
 
 def regenerate_node_token(nid):

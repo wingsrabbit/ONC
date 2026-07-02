@@ -60,6 +60,9 @@ update_center() {
   say "$(L "热替换代码到容器 ${NAME} ..." "Hot-swapping code into ${NAME} ...")"
   docker cp "$DIR/backend/." "$NAME":/app/
   docker cp "$DIR/VERSION" "$NAME":/app/VERSION
+  docker cp "$DIR/deploy/supervisord.conf" "$NAME":/etc/supervisord.conf
+  docker cp "$DIR/deploy/entrypoint.sh" "$NAME":/entrypoint.sh
+  docker exec "$NAME" chmod +x /entrypoint.sh
   docker exec "$NAME" sh -c 'rm -rf /app/static/*'
   docker cp "$DIR/frontend/dist/." "$NAME":/app/static/
 
@@ -70,7 +73,7 @@ update_center() {
   say "$(L '重启 center ...' 'Restarting center ...')"
   docker restart "$NAME" >/dev/null
   sleep 6
-  RUN="$(curl -fsS -m 6 http://127.0.0.1:8080/api/health 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || echo '?')"
+  RUN="$(curl -fsS -m 6 http://127.0.0.1:18080/api/health 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || echo '?')"
   if [ "$RUN" = "$NEW" ]; then
     say "$(L "✅ 中心已更新到 v${NEW}（运行中已确认）。浏览器硬刷一次即可看到最新界面。" "✅ Center updated to v${NEW} (confirmed running). Hard-refresh your browser to see the new UI.")"
   else

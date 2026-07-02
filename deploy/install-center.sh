@@ -86,11 +86,11 @@ cat <<EOF
  ✅ ONC center 已启动
     公开页 : http://${IP}${HP}
     ${ADMIN_LINE}
-    Agent口: http://${IP}${AP}              （从机用此地址上报，独立于 web）
+    Agent口: http://${IP}${AP}              （Caddy 按节点允许来源 IP/CIDR 放行）
 ------------------------------------------------------------
  下一步：
    ${NEXT1}
-   2)「节点管理 → 新增节点」拿到 Token，到每台从机执行 agent 一键安装：
+   2)「节点管理 → 新增节点」先填写允许上报来源 IP/CIDR，再拿到 Token，到每台从机执行 agent 一键安装：
       curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install-agent.sh \\
         | sudo bash -s -- -s http://${IP}${AP} -t <该节点Token>
    3) HTTPS：「系统设置 → Web 访问 / HTTPS」（Let's Encrypt / 上传证书 / 自签名）。
@@ -103,11 +103,11 @@ cat <<EOF
  ✅ ONC center started
     Public : http://${IP}${HP}
     ${ADMIN_LINE}
-    Agent  : http://${IP}${AP}              (agents report here; independent of web)
+    Agent  : http://${IP}${AP}              (Caddy allows only configured node IP/CIDR sources)
 ------------------------------------------------------------
  Next:
    ${NEXT1}
-   2) Nodes → Add node → copy the Token, then on each monitored host run:
+   2) Nodes → Add node → set the allowed report source IP/CIDR, copy the Token, then on each monitored host run:
       curl -fsSL https://raw.githubusercontent.com/wingsrabbit/ONC/main/deploy/install-agent.sh \\
         | sudo bash -s -- -s http://${IP}${AP} -t <NODE_TOKEN>
    3) HTTPS: System Settings → Web / HTTPS (Let's Encrypt / upload cert / self-signed).
