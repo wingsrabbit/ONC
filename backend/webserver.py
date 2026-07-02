@@ -1,16 +1,17 @@
 """ONC — Web 前置（内嵌 Caddy）TLS / HTTPS 管理。
 
-架构：单容器内 gunicorn 监听 :8080（agent 直连上报、也是兜底访问口），
-Caddy 作为前置反代占 web 端口（默认 HTTP:80 / 开启 HTTPS 则 443），把浏览器流量
-反代到 localhost:8080。HTTPS 模式由管理后台「系统设置」切换：
+架构：单容器内 gunicorn 仅监听 127.0.0.1:18080，Caddy 作为唯一公网前置：
+浏览器流量走 80/443，agent 上报可走 8080，三者均反代到内部 gunicorn。8080
+额外由 Caddy remote_ip matcher 按节点 agent_allowed_cidrs 做 IP allowlist。
+HTTPS 模式由管理后台「系统设置」切换：
 
   - http            纯 HTTP（默认），Caddy 监听 :WEB_HTTP_PORT
   - https-le        Let's Encrypt 自动签发（需域名解析到本机 + 80/443 可达）
   - https-custom    使用上传的自有证书（/app/data/certs/web.crt + web.key）
   - https-selfsigned 内部 CA 自签（适合纯 IP 测试，浏览器会有不受信任告警）
 
-切换时后端重写 Caddyfile 并 `caddy reload`（原子校验：新配置非法则保持旧配置不变，
-不会中断访问）。无论何种模式，gunicorn :8080 始终可直连，作为管理兜底 + agent 上报口。
+切换时后端重写 Caddyfile 并 `caddy reload`（原子校验：新配置非法则恢复旧 Caddyfile，
+运行中的 Caddy 不会中断访问）。
 """
 import os
 import subprocess
@@ -19,7 +20,8 @@ DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 CADDYFILE_PATH = os.environ.get("CADDYFILE_PATH", "/etc/caddy/Caddyfile")
 CERT_DIR = os.path.join(DATA_DIR, "certs")
 CADDY_ADMIN = os.environ.get("CADDY_ADMIN", "localhost:2019")
-UPSTREAM = os.environ.get("WEB_UPSTREAM", "localhost:8080")
+UPSTREAM = os.environ.get("WEB_UPSTREAM", "127.0.0.1:18080")
+AGENT_PORT = os.environ.get("AGENT_PORT", "8080")
 
 CERT_PATH = os.path.join(CERT_DIR, "web.crt")     # 上传的自有证书（https-custom）
 KEY_PATH = os.path.join(CERT_DIR, "web.key")
@@ -84,7 +86,40 @@ def has_custom_cert():
     return os.path.isfile(CERT_PATH) and os.path.isfile(KEY_PATH)
 
 
-def generate_caddyfile(s):
+def _agent_allowed_cidrs():
+    try:
+        import db
+        return db.list_agent_allowed_cidrs()
+    except Exception:
+        return []
+
+
+def _reverse_proxy(indent="\t"):
+    return (
+        f"{indent}reverse_proxy {UPSTREAM} {{\n"
+        f"{indent}\theader_up X-Forwarded-For {{remote_host}}\n"
+        f"{indent}\theader_up X-Real-IP {{remote_host}}\n"
+        f"{indent}}}\n"
+    )
+
+
+def _agent_block(agent_allowed_cidrs=None):
+    cidrs = agent_allowed_cidrs if agent_allowed_cidrs is not None else _agent_allowed_cidrs()
+    cidrs = [str(c).strip() for c in (cidrs or []) if str(c).strip()]
+    if not cidrs:
+        return "\n:%s {\n\trespond 403\n}\n" % AGENT_PORT
+    return (
+        "\n:%s {\n"
+        "\t@agent_allowed remote_ip %s\n"
+        "\thandle @agent_allowed {\n"
+        "%s"
+        "\t}\n"
+        "\trespond 403\n"
+        "}\n"
+    ) % (AGENT_PORT, " ".join(cidrs), _reverse_proxy("\t\t"))
+
+
+def generate_caddyfile(s, agent_allowed_cidrs=None):
     """依据设置生成 Caddyfile 文本。"""
     mode = (s.get("web_mode") or "http").strip()
     domain = (s.get("web_domain") or "").strip()
@@ -98,33 +133,33 @@ def generate_caddyfile(s):
             glb += "\temail %s\n" % email
         glb += "}\n\n"
         # Caddy 自动签发 + 自动 80→443 跳转
-        return glb + "%s {\n\treverse_proxy %s\n}\n" % (domain, UPSTREAM)
+        return glb + "%s {\n%s}\n" % (domain, _reverse_proxy()) + _agent_block(agent_allowed_cidrs)
 
     if mode == "https-custom" and has_custom_cert():
         site = domain if domain else (":" + sp)
         glb = "{\n\tadmin %s\n}\n\n" % CADDY_ADMIN
-        body = "%s {\n\ttls %s %s\n\treverse_proxy %s\n}\n" % (site, CERT_PATH, KEY_PATH, UPSTREAM)
+        body = "%s {\n\ttls %s %s\n%s}\n" % (site, CERT_PATH, KEY_PATH, _reverse_proxy())
         if domain:  # 有域名时补一个 80→443 跳转
             body += "\nhttp://%s {\n\tredir https://{host}{uri}\n}\n" % domain
-        return glb + body
+        return glb + body + _agent_block(agent_allowed_cidrs)
 
     if mode == "https-selfsigned":
         site = domain if domain else (":" + sp)
         glb = "{\n\tadmin %s\n}\n\n" % CADDY_ADMIN
-        body = "%s {\n\ttls %s %s\n\treverse_proxy %s\n}\n" % (site, SELF_CERT, SELF_KEY, UPSTREAM)
+        body = "%s {\n\ttls %s %s\n%s}\n" % (site, SELF_CERT, SELF_KEY, _reverse_proxy())
         body += "\n:%s {\n\tredir https://{host}{uri}\n}\n" % hp
-        return glb + body
+        return glb + body + _agent_block(agent_allowed_cidrs)
 
     # 默认 http（含：选了 https 模式但前置条件未满足时的安全回落）
     glb = "{\n\tauto_https off\n\tadmin %s\n}\n\n" % CADDY_ADMIN
-    return glb + ":%s {\n\treverse_proxy %s\n}\n" % (hp, UPSTREAM)
+    return glb + ":%s {\n%s}\n" % (hp, _reverse_proxy()) + _agent_block(agent_allowed_cidrs)
 
 
-def write_caddyfile(s):
+def write_caddyfile(s, agent_allowed_cidrs=None):
     os.makedirs(os.path.dirname(CADDYFILE_PATH), exist_ok=True)
     if (s.get("web_mode") or "").strip() == "https-selfsigned":
         ensure_selfsigned_cert((s.get("web_domain") or "").strip() or None)
-    txt = generate_caddyfile(s)
+    txt = generate_caddyfile(s, agent_allowed_cidrs=agent_allowed_cidrs)
     with open(CADDYFILE_PATH, "w", encoding="utf-8") as f:
         f.write(txt)
     return txt
@@ -146,10 +181,18 @@ def reload_caddy():
     return p.returncode == 0, out.strip()
 
 
-def apply_settings(s):
+def apply_settings(s, agent_allowed_cidrs=None):
     """重写 Caddyfile 并热重载。返回 (ok, message)。"""
-    write_caddyfile(s)
-    return reload_caddy()
+    old = None
+    if os.path.exists(CADDYFILE_PATH):
+        with open(CADDYFILE_PATH, "r", encoding="utf-8") as f:
+            old = f.read()
+    write_caddyfile(s, agent_allowed_cidrs=agent_allowed_cidrs)
+    ok, msg = reload_caddy()
+    if not ok and old is not None:
+        with open(CADDYFILE_PATH, "w", encoding="utf-8") as f:
+            f.write(old)
+    return ok, msg
 
 
 def access_urls(s, host=None):

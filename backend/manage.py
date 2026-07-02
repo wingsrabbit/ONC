@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONC — 管理 CLI（直连数据库，绕过 HTTP 鉴权；用于在 center 容器内建节点/任务）
 
-  python manage.py create-node --name 香港-01 --label1 香港 --label2 CN2
+  python manage.py create-node --name 香港-01 --allow 203.0.113.10 --label1 香港 --label2 CN2
   python manage.py list-nodes
   python manage.py create-task --name 沪→京 --source <node_id> --protocol icmp --target 1.1.1.1
   python manage.py list-tasks
@@ -10,6 +10,8 @@ import argparse
 import json
 
 import db
+import netacl
+import webserver
 
 
 def main():
@@ -22,6 +24,7 @@ def main():
     pn.add_argument("--label1", default="")
     pn.add_argument("--label2", default="")
     pn.add_argument("--label3", default="")
+    pn.add_argument("--allow", required=True, help="允许上报来源 IP/CIDR，多个可用逗号分隔")
 
     sub.add_parser("list-nodes", help="列出节点")
 
@@ -41,12 +44,21 @@ def main():
     a = p.parse_args()
 
     if a.cmd == "create-node":
-        r = db.create_node(a.name, a.label1, a.label2, a.label3)
+        allow = netacl.normalize_agent_allowed_cidrs(a.allow, required=True)
+        candidate = netacl.merge_cidr_lists(*db.list_agent_allowed_cidrs(), allow)
+        ok, msg = webserver.apply_settings(db.get_settings(), agent_allowed_cidrs=candidate)
+        if not ok:
+            raise SystemExit("Caddy agent allowlist 热重载失败，节点未创建: " + (msg or "unknown error"))
+        try:
+            r = db.create_node(a.name, a.label1, a.label2, a.label3, allow)
+        except Exception:
+            webserver.apply_settings(db.get_settings())
+            raise
         print(json.dumps(r, ensure_ascii=False, indent=2))
         print("\n⚠ token 仅此一次显示，请保存（部署 agent 时用）")
     elif a.cmd == "list-nodes":
         for n in db.list_nodes():
-            print(f'{n["id"]}  {n["name"]:<16} {n["status"]:<8} {n.get("public_ip") or "-"}')
+            print(f'{n["id"]}  {n["name"]:<16} {n["status"]:<8} allow={n.get("agent_allowed_cidrs") or "-"} seen={n.get("public_ip") or "-"}')
     elif a.cmd == "create-task":
         tid = db.create_task(
             a.name, a.source, a.protocol, target_address=a.target,

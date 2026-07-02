@@ -243,7 +243,7 @@ function WebHttpsPanel() {
         <span style={{ width: 28, height: 28, borderRadius: 8, background: "var(--primary-soft)", color: "var(--primary)", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}><Ic name="globe" size={16} /></span>
         <h3 className="h3" style={{ fontSize: 14.5 }}>Web 访问 / HTTPS</h3>
       </div>
-      <div className="hint" style={{ marginTop: 0, marginBottom: 14 }}>浏览器访问由内嵌 Caddy 前置；切换后即时热重载（配置非法会保持原配置不中断）。agent 上报与兜底访问始终走独立端口 <span style={{ fontFamily: MONO }}>:{cfg.agent_port}</span>，不受影响。</div>
+      <div className="hint" style={{ marginTop: 0, marginBottom: 14 }}>浏览器访问由内嵌 Caddy 前置；切换后即时热重载（配置非法会保持原配置不中断）。agent 上报端口 <span style={{ fontFamily: MONO }}>:{cfg.agent_port}</span> 同样由 Caddy 接管，并按节点「允许上报来源 IP/CIDR」放行。</div>
 
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 10, marginBottom: 14 }}>
         {WEB_MODES.map((m) => (

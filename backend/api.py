@@ -15,6 +15,7 @@ from functools import wraps
 from flask import Blueprint, g, jsonify, request
 
 import db
+import netacl
 import webserver
 
 api_bp = Blueprint("api", __name__)
@@ -54,9 +55,12 @@ REPORT_INTERVAL = int(os.environ.get("REPORT_INTERVAL", "10"))
 PROTOCOLS = ("icmp", "tcp", "udp", "http", "dns")
 
 
-def _public_node(n):
+def _public_node(n, admin=False):
     n = dict(n)
     n.pop("token_hash", None)
+    if not admin:
+        n.pop("agent_allowed_cidrs", None)
+        n.pop("agent_ip_allowed", None)
     n["region"] = n.get("label_1") or ""
     n["tags"] = [t for t in (n.get("label_1"), n.get("label_2"), n.get("label_3")) if t]
     return n
@@ -105,6 +109,11 @@ def _bearer():
     return auth[7:].strip() if auth.startswith("Bearer ") else ""
 
 
+def _client_ip():
+    xff = (request.headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
+    return xff or request.headers.get("X-Real-IP") or request.remote_addr
+
+
 def _static_admin_ok():
     return ADMIN_TOKEN and hmac.compare_digest(request.headers.get("X-Admin-Token", ""), ADMIN_TOKEN)
 
@@ -145,6 +154,10 @@ def require_node(f):
         node = db.get_node_by_token(token) if token else None
         if not node:
             return jsonify({"error": "invalid node token"}), 401
+        if not node.get("enabled"):
+            return jsonify({"error": "node disabled"}), 403
+        if netacl.public_ip_matches_allowed(_client_ip(), node.get("agent_allowed_cidrs")) is not True:
+            return jsonify({"error": "source IP not allowed for this node"}), 403
         g.node = node
         return f(*a, **k)
     return w
@@ -328,6 +341,40 @@ def public_task_history(tid):
 
 
 # ----------------------------- 节点（admin）-----------------------------
+def _boolish(v, default=False):
+    if v is None:
+        return default
+    if isinstance(v, str):
+        return v.strip().lower() not in ("", "0", "false", "off", "no")
+    return bool(v)
+
+
+def _agent_cidr_candidate(add=None, update_id=None, update_cidrs=None, update_enabled=None, delete_id=None):
+    items = []
+    for n in db.list_nodes():
+        if n["id"] == delete_id:
+            continue
+        enabled = _boolish(n.get("enabled"), default=True)
+        if n["id"] == update_id and update_enabled is not None:
+            enabled = _boolish(update_enabled, default=enabled)
+        if not enabled:
+            continue
+        if n["id"] == update_id and update_cidrs is not None:
+            items.append(update_cidrs)
+        else:
+            items.append(n.get("agent_allowed_cidrs") or "")
+    if add:
+        items.append(add)
+    return netacl.merge_cidr_lists(*items)
+
+
+def _apply_agent_caddy(candidate_cidrs):
+    ok, msg = webserver.apply_settings(db.get_settings(), agent_allowed_cidrs=candidate_cidrs)
+    if ok:
+        return None
+    return jsonify({"error": "Caddy agent allowlist 热重载失败，节点配置未变更: " + (msg or "unknown error")}), 502
+
+
 @api_bp.post("/nodes")
 @require_admin
 def admin_create_node():
@@ -335,26 +382,64 @@ def admin_create_node():
     name = (b.get("name") or "").strip()
     if not name:
         return jsonify({"error": "name required"}), 400
-    node = db.create_node(name, b.get("label_1", ""), b.get("label_2", ""), b.get("label_3", ""))
+    try:
+        allowed = netacl.normalize_agent_allowed_cidrs(b.get("agent_allowed_cidrs"), required=True)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    err = _apply_agent_caddy(_agent_cidr_candidate(add=allowed))
+    if err:
+        return err
+    try:
+        node = db.create_node(name, b.get("label_1", ""), b.get("label_2", ""), b.get("label_3", ""), allowed)
+    except Exception:
+        # Restore the previous allowlist if DB insertion failed after Caddy accepted the candidate.
+        webserver.apply_settings(db.get_settings())
+        raise
     return jsonify(node), 201  # 含一次性 token
 
 
 @api_bp.get("/nodes")
 @require_admin
 def admin_list_nodes():
-    return jsonify({"nodes": [_public_node(n) for n in db.list_nodes()]})
+    return jsonify({"nodes": [_public_node(n, admin=True) for n in db.list_nodes()]})
 
 
 @api_bp.patch("/nodes/<nid>")
 @require_admin
 def admin_update_node(nid):
-    db.update_node(nid, **(request.get_json(silent=True) or {}))
+    old = db.get_node(nid)
+    if not old:
+        return jsonify({"error": "not found"}), 404
+    b = request.get_json(silent=True) or {}
+    if "agent_allowed_cidrs" in b:
+        try:
+            b["agent_allowed_cidrs"] = netacl.normalize_agent_allowed_cidrs(b.get("agent_allowed_cidrs"), required=True)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+    candidate = _agent_cidr_candidate(
+        update_id=nid,
+        update_cidrs=b.get("agent_allowed_cidrs", old.get("agent_allowed_cidrs") or ""),
+        update_enabled=b.get("enabled"),
+    )
+    err = _apply_agent_caddy(candidate)
+    if err:
+        return err
+    try:
+        db.update_node(nid, **b)
+    except Exception:
+        webserver.apply_settings(db.get_settings())
+        raise
     return jsonify({"ok": True})
 
 
 @api_bp.delete("/nodes/<nid>")
 @require_admin
 def admin_delete_node(nid):
+    if not db.get_node(nid):
+        return jsonify({"error": "not found"}), 404
+    err = _apply_agent_caddy(_agent_cidr_candidate(delete_id=nid))
+    if err:
+        return err
     db.delete_node(nid)
     return jsonify({"ok": True})
 
@@ -627,7 +712,7 @@ def agent_report():
     db.record_heartbeat(
         node["id"], resources=b.get("resources"),
         agent_version=b.get("agent_version"),
-        public_ip=b.get("public_ip") or request.remote_addr,
+        public_ip=b.get("public_ip") or _client_ip(),
         private_ip=b.get("private_ip"),
     )
     results = b.get("results") or []

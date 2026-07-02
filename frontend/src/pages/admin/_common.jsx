@@ -28,7 +28,7 @@ export function RowBtn({ icon, label, tone, onClick, disabled }) {
 }
 
 /* —— 一键安装命令（curl|bash：自动装 Docker / 拉源码 / 构建 / 运行）。
-   NC_SERVER 用中心的 agent 上报口 :8080（与 web 端口解耦），主机名取当前访问地址。 —— */
+   NC_SERVER 默认用中心的 agent 上报口 :8080；v1.12 起该端口由 Caddy IP allowlist 保护。 —— */
 export function deploySnippet(token) {
   const host = (typeof window !== "undefined" && window.location.hostname) || "<中心IP或域名>";
   const server = `http://${host}:8080`;

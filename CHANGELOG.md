@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [1.12] - 2026-07-02
+### 安全增强
+- **8080 agent 上报入口改由 Caddy 接管并启用 IP allowlist**：gunicorn 不再绑定公网 `0.0.0.0:8080`，改为容器内部 `127.0.0.1:18080`；Caddy 监听 80/443/8080 并反代到内部 upstream。
+- **节点准入配置独立化**：`nodes` 新增 `agent_allowed_cidrs`，添加 / 编辑节点时需填写允许上报来源 IP/CIDR（支持 IPv4/IPv6，逗号或换行分隔），后端用 `ipaddress.ip_network(..., strict=False)` 校验并规范化。
+- **Caddy 8080 allowlist 动态生成**：Caddyfile 为 8080 生成 `remote_ip` matcher；未匹配来源在 Caddy 层直接 403，不进入 Flask/gunicorn。若没有任何允许 CIDR，8080 默认 403。
+- **Token 与节点来源二次绑定**：Caddy 做全局粗粒度 IP gate 后，Flask `require_node` 会再次校验请求来源是否匹配该 token 对应节点自己的 `agent_allowed_cidrs`，并拒绝已禁用节点。
+- **节点变更热重载 Caddy**：新增、编辑、删除节点或修改允许来源时，会先按候选 allowlist 重写并热重载 Caddy；失败则 API 返回错误并保持节点数据不变。
+- **旧库迁移**：老库没有 `agent_allowed_cidrs` 时，优先用已有 `nodes.public_ip` 迁移为 `/32` 或 `/128`；没有 `public_ip` 的节点保持为空，需管理员补齐后才能通过 8080 allowlist。
+- **后台显示准入 vs 观测值**：节点列表同时显示「允许来源」与「最近上报 IP」；`public_ip` 仅作为最近一次上报观测值，不再作为准入配置，若不匹配会提示风险。
+- **标准更新脚本同步运行配置**：`deploy/update.sh` 会同步新的 `supervisord.conf` / `entrypoint.sh`，确保旧容器热更新后也切换到内部 gunicorn + Caddy 8080 allowlist 模式。
+- **CLI 创建节点同步热重载**：`manage.py create-node` 也会先热重载 Caddy allowlist，避免 CLI 拿到 Token 但 8080 仍 403。
+
 ## [1.11] - 2026-06-29
 ### 新增
 - **Public 前台轻量 i18n**：根据 URL `?lang=en` / `?lang=zh`、`localStorage.onc-lang`、`navigator.language`、默认中文的优先级显示英文或中文 UI。
