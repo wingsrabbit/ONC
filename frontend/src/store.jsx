@@ -174,6 +174,28 @@ export function LanguageSwitch() {
   );
 }
 
+const LOOKING_GLASS_LINKS = [
+  { label: "HKBGP", href: "https://hkbgp.lg.cloud.termrat.com/" },
+  { label: "HKBGP-CN", href: "https://hkbgp-cn.lg.cloud.termrat.com/" },
+];
+
+/* —— 公开页 Looking Glass 快捷入口 —— */
+export function LookingGlassLinks() {
+  return (
+    <nav className="public-looking-glass" aria-label="Looking Glass">
+      <span className="public-lg-label"><Ic name="globe" size={14} />Looking Glass:</span>
+      {LOOKING_GLASS_LINKS.map((link, index) => (
+        <React.Fragment key={link.href}>
+          {index > 0 && <span className="public-lg-sep" aria-hidden="true">｜</span>}
+          <a href={link.href} target="_blank" rel="noreferrer" className="public-lg-link">
+            {link.label}
+          </a>
+        </React.Fragment>
+      ))}
+    </nav>
+  );
+}
+
 /* —— Logo 方块（自定义图片 或 字母标，读 store.brand） —— */
 export function BrandMark({ size = 30 }) {
   const { brand } = useApp();

@@ -2,7 +2,7 @@
    ONC — 公开版 节点详情 (/node/:id)（接后端真数据）
    ============================================================ */
 import React, { useState, useEffect } from "react";
-import { useApp, ThemeToggle, Brand, LanguageSwitch } from "../store.jsx";
+import { useApp, ThemeToggle, Brand, LanguageSwitch, LookingGlassLinks } from "../store.jsx";
 import { Ic, Tag, StatusDot, Empty } from "../ui.jsx";
 import { DB, fmtTraffic, fmtUptime } from "../data.js";
 import { ResourceChart, TrafficChart } from "../charts.jsx";
@@ -16,9 +16,10 @@ export function PublicShell({ children }) {
   return (
     <div style={{ minHeight: "100%", background: "var(--bg)" }}>
       <header style={{ position: "sticky", top: 0, zIndex: 30, background: "color-mix(in srgb, var(--bg) 88%, transparent)", backdropFilter: "blur(10px)", borderBottom: "1px solid var(--border)" }}>
-        <div className="container row between" style={{ height: 60 }}>
+        <div className="container public-header">
           <div style={{ cursor: "pointer" }} onClick={() => navigate("/")}><Brand /></div>
-          <div className="row gap-8">
+          <LookingGlassLinks />
+          <div className="row gap-8 public-header-actions">
             <LanguageSwitch />
             <ThemeToggle />
             <button className="btn soft sm" onClick={() => navigate(`/${adminPath}`)}><Ic name="logout" size={14} />{t("header.adminLogin")}</button>
