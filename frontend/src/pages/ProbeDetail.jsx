@@ -7,7 +7,7 @@ import { Ic, Tag, Empty } from "../ui.jsx";
 import { DB, fmtLatency, fmtNum } from "../data.js";
 import { ProbeMiniChart } from "../charts.jsx";
 import { PublicShell, MiniStat } from "./NodeDetail.jsx";
-import { getTaskDetail, getTaskHistory } from "../api.js";
+import { getTaskDetail, getTaskHistoryRange } from "../api.js";
 
 const PROTO_COLORS = { ICMP: "blue", TCP: "green", UDP: "amber", HTTP: "blue", DNS: "green" };
 
@@ -22,7 +22,7 @@ export function ProbeDetail({ id }) {
     let alive = true;
     async function load() {
       try {
-        const [detail, h] = await Promise.all([getTaskDetail(id), getTaskHistory(id, 30)]);
+        const [detail, h] = await Promise.all([getTaskDetail(id), getTaskHistoryRange(id, "24h")]);
         if (!alive) return;
         if (detail && detail.task) {
           setTask(detail.task);
@@ -56,12 +56,13 @@ export function ProbeDetail({ id }) {
     const avg = lats.length ? lats.reduce((a, b) => a + b, 0) / lats.length : null;
     const lossArr = hist.map((d) => d.packet_loss ?? 0);
     const lossAvg = lossArr.reduce((a, b) => a + b, 0) / hist.length;
+    const successRatios = hist.map((d) => d.success_ratio).filter((v) => v != null);
     const okCount = hist.filter((d) => d.success === 1).length;
     return {
       cur: last && last.latency != null ? last.latency : null,
       avg: avg != null ? avg : null,
       loss: lossAvg,
-      avail: (okCount / hist.length) * 100,
+      avail: successRatios.length ? successRatios.reduce((a, b) => a + b, 0) / successRatios.length : (okCount / hist.length) * 100,
     };
   }, [hist]);
 

@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [1.111] - 2026-07-05
+### 变更
+- **Public Network Probes 详情页改为近 1 天视图**：公开探针详情页从固定近 30 分钟原始数据改为 `24h` 分桶历史（15 分钟桶），中英文标题与说明同步更新。
+
 ## [1.11] - 2026-06-29
 ### 新增
 - **Public 前台轻量 i18n**：根据 URL `?lang=en` / `?lang=zh`、`localStorage.onc-lang`、`navigator.language`、默认中文的优先级显示英文或中文 UI。
