@@ -2,7 +2,7 @@
    ONC — 公开主页 (/)（接后端真数据）
    ============================================================ */
 import React, { useState } from "react";
-import { useApp, ThemeToggle, Brand, LanguageSwitch } from "../store.jsx";
+import { useApp, ThemeToggle, Brand, LanguageSwitch, LookingGlassLinks } from "../store.jsx";
 import { Ic, Tag, StatusDot, Bar, Empty, Latency } from "../ui.jsx";
 import { Sparkline } from "../sparkline.jsx";
 import { DB, fmtTraffic, fmtUptime, fmtNum } from "../data.js";   // 纯函数 usageLevel + 显示格式化
@@ -40,9 +40,10 @@ export function PublicHome() {
     <div style={{ minHeight: "100%", background: "var(--bg)" }}>
       {/* 顶栏 */}
       <header style={{ position: "sticky", top: 0, zIndex: 30, background: "color-mix(in srgb, var(--bg) 88%, transparent)", backdropFilter: "blur(10px)", borderBottom: "1px solid var(--border)" }}>
-        <div className="container row between" style={{ height: 60 }}>
+        <div className="container public-header">
           <Brand />
-          <div className="row gap-8">
+          <LookingGlassLinks />
+          <div className="row gap-8 public-header-actions">
             <LanguageSwitch />
             <ThemeToggle />
             <button className="btn soft sm" onClick={() => navigate(`/${adminPath}`)}><Ic name="logout" size={14} />{t("header.adminLogin")}</button>
