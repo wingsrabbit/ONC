@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [1.112] - 2026-07-05
+### 新增
+- **Public header 增加 Looking Glass 快捷入口**：在公开页顶部中间增加 `Looking Glass: HKBGP ｜ HKBGP-CN`，分别跳转到 HKBGP 与 HKBGP-CN 的 Looking Glass；首页、节点详情、探针详情共享该入口。
+
 ## [1.111] - 2026-07-05
 ### 变更
 - **Public Network Probes 详情页改为近 1 天视图**：公开探针详情页从固定近 30 分钟原始数据改为 `24h` 分桶历史（15 分钟桶），中英文标题与说明同步更新。
