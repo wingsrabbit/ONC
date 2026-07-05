@@ -158,7 +158,7 @@ export function TimeChart({ data, range }) {
   return <div ref={elRef} style={{ width: "100%", height: 360 }} />;
 }
 
-/* —— 公开版：固定 30 分钟 延迟曲线（绿面积 + 可选丢包红 / 抖动琥珀虚线，无 dataZoom） —— */
+/* —— 公开版：延迟曲线（绿面积 + 可选丢包红 / 抖动琥珀虚线，无 dataZoom） —— */
 export function ProbeMiniChart({ data, height, lang = "zh" }) {
   const hasLoss = data.some((d) => d.loss > 0);
   const tr = (key) => translate(lang, key);
