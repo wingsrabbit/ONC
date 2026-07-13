@@ -14,7 +14,7 @@ const DEFAULTS = {
   site_subtitle: "实时服务器资源监控 · 网络质量探测",
   brand_mark: "NC",
   brand_logo: "",
-  data_retention_days: 3,
+  data_retention_days: 30,
   global_alert_cooldown: 300,
   default_probe_interval: 5,
   default_probe_timeout: 5,
@@ -127,7 +127,7 @@ export function SettingsPage() {
         </SettingsGroup>
 
         <SettingsGroup title="数据与告警" icon="history">
-          <SField label="数据保留天数" hint="时序数据超期自动清理"><NumIn v={f.data_retention_days} min={1} max={365} on={(v) => set("data_retention_days", v)} /></SField>
+          <SField label="数据保留天数" hint="默认 30 天；时序数据超期自动清理"><NumIn v={f.data_retention_days} min={1} max={365} on={(v) => set("data_retention_days", v)} /></SField>
           <SField label="全局告警冷却（秒）" hint="同一任务两次告警的最小间隔"><NumIn v={f.global_alert_cooldown} min={0} max={86400} on={(v) => set("global_alert_cooldown", v)} /></SField>
         </SettingsGroup>
 
