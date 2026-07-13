@@ -507,7 +507,16 @@ def admin_get_settings():
 @api_bp.put("/settings")
 @require_admin
 def admin_put_settings():
-    return jsonify({"settings": db.update_settings(request.get_json(silent=True) or {})})
+    if not request.is_json:
+        return jsonify({"error": "设置请求必须是 JSON 对象"}), 400
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "设置请求必须是 JSON 对象"}), 400
+    try:
+        settings = db.update_settings(payload)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"settings": settings})
 
 
 # ----------------------------- Web 前置 / HTTPS（admin）-----------------------------

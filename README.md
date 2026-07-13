@@ -3,7 +3,7 @@
 > **服务器资源 + 网络质量** 统一状态中心 —— 一个公开状态页 + 一个管理后台；**品牌名称 / Logo 可自定义**，开箱即用。
 > 中心端 **单 Docker** 即可跑（内置 Caddy 自动 HTTPS），被监控机各跑一个轻量 agent。
 
-![version](https://img.shields.io/badge/version-v1.0-blue)
+![version](https://img.shields.io/badge/version-v1.113-blue)
 ![python](https://img.shields.io/badge/python-3.12-green)
 ![docker](https://img.shields.io/badge/docker-single--image-2496ED)
 ![license](https://img.shields.io/badge/license-MIT-orange)
@@ -173,6 +173,8 @@ data/
 ```
 
 > 升级 / 重建容器不丢数据，卷在即可。
+>
+> 时序数据默认保留 **30 天**，可在「系统设置 → 数据保留天数」调整为 1–365 天。缩短保留期后，超期时序数据会在下一次 agent 心跳时清理，请先确认备份需求。
 
 ---
 

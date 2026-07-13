@@ -25,7 +25,35 @@ DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(os.path.abspa
 DB_PATH = os.path.join(DATA_DIR, "nc.sqlite")
 
 OFFLINE_AFTER_SEC = int(os.environ.get("OFFLINE_AFTER_SEC", "60"))  # 超过此秒数无心跳判离线
-RETAIN_DAYS = int(os.environ.get("RETAIN_DAYS", "3"))               # 时序保留天数
+DEFAULT_RETAIN_DAYS = 30
+MIN_RETAIN_DAYS = 1
+MAX_RETAIN_DAYS = 365
+
+
+def _retention_days_or(value, fallback=DEFAULT_RETAIN_DAYS):
+    """将环境变量/历史 meta 值安全解析为保留天数；损坏值绝不能导致全库误删。"""
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        days = int(value)
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+    return days if MIN_RETAIN_DAYS <= days <= MAX_RETAIN_DAYS else fallback
+
+
+def _validate_retention_days(value):
+    """设置 API 的严格边界：JSON 整数 1..365，不接受 bool/字符串/小数。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("data_retention_days 必须是 1–365 的整数")
+    if not MIN_RETAIN_DAYS <= value <= MAX_RETAIN_DAYS:
+        raise ValueError("data_retention_days 必须是 1–365 的整数")
+    return value
+
+
+# 环境变量仅作为「尚无持久化设置」时的启动默认值；系统设置页的值优先。
+RETAIN_DAYS = _retention_days_or(os.environ.get("RETAIN_DAYS"), DEFAULT_RETAIN_DAYS)
 
 
 def now_ms() -> int:
@@ -112,6 +140,7 @@ CREATE TABLE IF NOT EXISTS results (
     status_code INTEGER, resolved_ip TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_results_task_ts ON results(task_id, ts);
+CREATE INDEX IF NOT EXISTS idx_results_ts ON results(ts);
 
 CREATE TABLE IF NOT EXISTS resources (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,6 +150,7 @@ CREATE TABLE IF NOT EXISTS resources (
     net_in  REAL, net_out REAL, uptime_days REAL
 );
 CREATE INDEX IF NOT EXISTS idx_resources_node_ts ON resources(node_id, ts);
+CREATE INDEX IF NOT EXISTS idx_resources_ts ON resources(ts);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
@@ -404,7 +434,7 @@ def insert_results(node_id, results):
 
 # ----------------------------- 保留清理 -----------------------------
 def prune_old(days=None):
-    days = RETAIN_DAYS if days is None else days
+    days = get_retention_days() if days is None else _validate_retention_days(days)
     cutoff = now_ms() - days * 86400 * 1000
     with get_conn() as c:
         c.execute("DELETE FROM results WHERE ts < ?", (cutoff,))
@@ -412,14 +442,29 @@ def prune_old(days=None):
 
 
 def maybe_prune(min_interval_sec=3600):
-    """节流：距上次清理超过 min_interval 才真正清，避免每次心跳都删。"""
+    """节流清理：读取持久化保留期，并在同一事务中删除+更新清理时间。"""
+    current = now_ms()
     with get_conn() as c:
+        # gunicorn 多 worker 下串行化清理；删除失败会整体回滚，不会错误节流 1 小时。
+        try:
+            c.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as e:
+            if "locked" in str(e).lower():
+                return False  # 其他 worker 正在写入/清理，留给下次心跳重试
+            raise
+        # 拿到写锁后再读保留期，避免与「设置改长」并发时按旧值误删。
+        cutoff = current - get_retention_days(c) * 86400 * 1000
         row = c.execute("SELECT value FROM meta WHERE key='last_prune'").fetchone()
-        last = int(row["value"]) if row and row["value"] else 0
-        if now_ms() - last < min_interval_sec * 1000:
-            return
-        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_prune', ?)", (str(now_ms()),))
-    prune_old()
+        try:
+            last = int(row["value"]) if row and row["value"] else 0
+        except (TypeError, ValueError):
+            last = 0
+        if 0 <= current - last < min_interval_sec * 1000:
+            return False
+        c.execute("DELETE FROM results WHERE ts < ?", (cutoff,))
+        c.execute("DELETE FROM resources WHERE ts < ?", (cutoff,))
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_prune', ?)", (str(current),))
+    return True
 
 
 # ----------------------------- 查询 -----------------------------
@@ -659,22 +704,43 @@ DEFAULT_SETTINGS = {
 }
 
 
-def get_settings():
+def _get_settings_from_conn(c):
     s = dict(DEFAULT_SETTINGS)
-    with get_conn() as c:
-        for r in c.execute("SELECT key, value FROM meta WHERE substr(key,1,4)='set_'").fetchall():
-            k = r["key"][4:]
-            try:
-                s[k] = json.loads(r["value"])
-            except Exception:
-                s[k] = r["value"]
+    for r in c.execute("SELECT key, value FROM meta WHERE substr(key,1,4)='set_'").fetchall():
+        k = r["key"][4:]
+        try:
+            s[k] = json.loads(r["value"])
+        except Exception:
+            s[k] = r["value"]
+    s["data_retention_days"] = _retention_days_or(s.get("data_retention_days"), RETAIN_DAYS)
     return s
 
 
-def update_settings(d):
+def get_settings():
     with get_conn() as c:
-        for k, v in d.items():
+        return _get_settings_from_conn(c)
+
+
+def get_retention_days(conn=None):
+    """实际生效的时序保留期：数据库设置 > 环境变量 > 30 天安全默认值。"""
+    if conn is not None:
+        return _get_settings_from_conn(conn)["data_retention_days"]
+    return get_settings()["data_retention_days"]
+
+
+def update_settings(d):
+    if not isinstance(d, dict):
+        raise ValueError("设置请求必须是 JSON 对象")
+    values = dict(d)
+    retention_changed = "data_retention_days" in values
+    if retention_changed:
+        values["data_retention_days"] = _validate_retention_days(values["data_retention_days"])
+    with get_conn() as c:
+        for k, v in values.items():
             c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", ("set_" + k, json.dumps(v)))
+        if retention_changed:
+            # 修改保留期后让下一次心跳重新评估，不在 HTTP 请求里执行大 DELETE。
+            c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_prune', '0')")
     return get_settings()
 
 
