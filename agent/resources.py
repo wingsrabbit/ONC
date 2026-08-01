@@ -14,8 +14,8 @@ def collect() -> dict:
       mem          内存使用率 %
       disk         根分区 "/" 使用率 %
       load         1 分钟平均负载
-      net_in       入向速率 MB/s（采样约 1s）
-      net_out      出向速率 MB/s
+      net_in       入向速率 MiB/s（采样约 1s；前端换算为 SI bit rate）
+      net_out      出向速率 MiB/s
       uptime_days  开机天数（自 psutil.boot_time()）
     """
     result = {

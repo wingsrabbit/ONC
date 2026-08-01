@@ -521,6 +521,9 @@ _RANGE_BUCKETS = {
     "3d": (259200, 3600), "7d": (604800, 7200), "14d": (1209600, 14400), "30d": (2592000, 28800),
 }
 
+# 节点资源公开页固定展示近 24 小时；15 分钟均值将约 8640 个原始心跳压缩为 96 个点。
+_NODE_RANGE_BUCKETS = {"24h": (86400, 900)}
+
 
 def _bucket_unit_label(sec):
     if sec < 60:
@@ -530,6 +533,45 @@ def _bucket_unit_label(sec):
     if sec < 86400:
         return "%d小时" % (sec // 3600)
     return "%d天" % (sec // 86400)
+
+
+def get_node_history_bucketed(nid, range_key):
+    """按时间档聚合节点资源历史；当前公开页支持 24h / 15 分钟均值。"""
+    if range_key not in _NODE_RANGE_BUCKETS:
+        raise ValueError("unsupported node history range")
+    window, bucket = _NODE_RANGE_BUCKETS[range_key]
+    bucket_ms = bucket * 1000
+    cutoff = now_ms() - window * 1000
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT (ts/?)*? AS b, AVG(cpu) cpu, AVG(mem) mem, AVG(disk) disk, "
+            "AVG(load) load, AVG(net_in) net_in, AVG(net_out) net_out, COUNT(*) n "
+            "FROM resources WHERE node_id=? AND ts>=? GROUP BY b ORDER BY b",
+            (bucket_ms, bucket_ms, nid, cutoff),
+        ).fetchall()
+
+    def rounded(row, key, digits=3):
+        return round(row[key], digits) if row[key] is not None else None
+
+    hist = [{
+        "ts": int(r["b"]),
+        "cpu": rounded(r, "cpu"),
+        "mem": rounded(r, "mem"),
+        "disk": rounded(r, "disk"),
+        "load": rounded(r, "load"),
+        # net_in/net_out 保持历史存储语义（MiB/s）；前端统一换算为 SI bit rate。
+        # 保留 6 位，使聚合结果仍能表达个位数 bps 量级的低流量。
+        "net_in": rounded(r, "net_in", 6),
+        "net_out": rounded(r, "net_out", 6),
+        "samples": r["n"],
+    } for r in rows]
+    return {
+        "history": hist,
+        "bucket_seconds": bucket,
+        "buckets_total": window // bucket,
+        "buckets_with_data": len(hist),
+        "unit": _bucket_unit_label(bucket),
+    }
 
 
 def get_task_history_bucketed(tid, range_key):

@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import { translate } from "./i18n.js";
+import { trafficDisplayUnit } from "./traffic.js";
 
 /* —— 读取当前主题下的图表用色 —— */
 export function chartColors() {
@@ -185,7 +186,7 @@ export function ProbeMiniChart({ data, height, lang = "zh" }) {
   return <EChart build={build} deps={[data, lang]} height={height || 300} />;
 }
 
-/* —— 公开版：节点资源使用率曲线（CPU/内存/磁盘 %，固定 30 分钟） —— */
+/* —— 公开版：节点资源使用率曲线（CPU/内存/磁盘 %，近 24 小时 / 15 分钟均值） —— */
 export function ResourceChart({ data, height, lang = "zh" }) {
   const tr = (key) => translate(lang, key);
   const build = (c, reduce) => ({
@@ -205,15 +206,12 @@ export function ResourceChart({ data, height, lang = "zh" }) {
   return <EChart build={build} deps={[data, lang]} height={height || 260} />;
 }
 
-/* —— 公开版：节点流量曲线（↓in 绿 / ↑out 蓝，固定 30 分钟） —— */
+/* —— 公开版：节点网络速率曲线（↓in 绿 / ↑out 蓝，近 24 小时 / 15 分钟均值） —— */
 export function TrafficChart({ data, height, lang = "zh" }) {
   const tr = (key) => translate(lang, key);
-  // 按峰值自适应单位：MB/s · KB/s · B/s（避免空闲机的 KB 级流量显示成 0）
-  const peak = Math.max(0, ...data.map((d) => Math.max(d.netIn || 0, d.netOut || 0)));
-  let unit = "MB/s", scale = 1;
-  if (peak < 1 / 1024) { unit = "B/s"; scale = 1024 * 1024; }
-  else if (peak < 1) { unit = "KB/s"; scale = 1024; }
-  const sv = (v) => Math.round((v || 0) * scale * 100) / 100;
+  // 存量字段是 MiB/s；按精确系数换算为 SI bit rate，再按峰值选择显示单位。
+  const { unit, scale } = trafficDisplayUnit(data.flatMap((d) => [d.netIn, d.netOut]));
+  const sv = (v) => Math.round(Math.max(0, Number(v) || 0) * scale * 100) / 100;
   const build = (c, reduce) => ({
     animation: !reduce, animationDuration: 650, animationEasing: "cubicOut",
     color: [c.green, c.primary],

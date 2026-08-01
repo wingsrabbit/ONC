@@ -1,7 +1,8 @@
 /* ============================================================
    ONC — 前端数据接入（调用后端 REST，替代 mock）
    - useOverview(): 拉 /api/public/overview，轮询，归一化成页面所需结构
-   - getNodeHistory / getTaskHistory: 详情页历史曲线（v0.x 详情页用）
+   - getNodeHistory / getTaskHistory: 详情页原始历史曲线（向后兼容）
+   - getNodeHistoryRange / getTaskHistoryRange: 分桶聚合历史
    ============================================================ */
 import { useState, useEffect } from "react";
 import { formatRelativeTime } from "./i18n.js";
@@ -82,6 +83,10 @@ export function getTaskDetail(id) {
 }
 export function getNodeHistory(id, minutes = 30) {
   return fetch(`/api/public/node/${id}/history?minutes=${minutes}`).then((r) => r.json());
+}
+/** 节点资源分桶历史；公开节点页固定使用 24h（15 分钟均值）。 */
+export function getNodeHistoryRange(id, range = "24h") {
+  return fetch(`/api/public/node/${id}/history?range=${range}`).then((r) => r.json());
 }
 export function getTaskHistory(id, minutes = 30) {
   return fetch(`/api/public/task/${id}/history?minutes=${minutes}`).then((r) => r.json());

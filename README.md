@@ -3,7 +3,7 @@
 > **服务器资源 + 网络质量** 统一状态中心 —— 一个公开状态页 + 一个管理后台；**品牌名称 / Logo 可自定义**，开箱即用。
 > 中心端 **单 Docker** 即可跑（内置 Caddy 自动 HTTPS），被监控机各跑一个轻量 agent。
 
-![version](https://img.shields.io/badge/version-v1.113-blue)
+![version](https://img.shields.io/badge/version-v1.114-blue)
 ![python](https://img.shields.io/badge/python-3.12-green)
 ![docker](https://img.shields.io/badge/docker-single--image-2496ED)
 ![license](https://img.shields.io/badge/license-MIT-orange)
@@ -33,7 +33,7 @@
 
 | 类别 | 特性 |
 |------|------|
-| 资源监控 | 每节点 CPU / 内存 / 磁盘 / 网络流量 / 负载 / 在线时长，实时 + 历史曲线 |
+| 资源监控 | 每节点 CPU / 内存 / 磁盘 / 网络速率 / 负载 / 在线时长，实时值 + 近 24 小时历史曲线；网络速率按 bps/Kbps/Mbps/Gbps 显示 |
 | 网络探测 | ICMP / TCP / UDP / HTTP / HTTPS / DNS 六类；节点间组网状探测 + 对外目标探测 |
 | 公开页 | 对客只读主页（`/`）：节点状态 + 线路质量，免登录 |
 | 管理后台 | `/admin`（安装向导可自定义路径）：仪表盘、节点、任务、告警、用户、系统设置（admin / readonly 双角色）|
