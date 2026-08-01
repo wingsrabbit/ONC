@@ -211,7 +211,10 @@ export function TrafficChart({ data, height, lang = "zh" }) {
   const tr = (key) => translate(lang, key);
   // 存量字段是 MiB/s；按精确系数换算为 SI bit rate，再按峰值选择显示单位。
   const { unit, scale } = trafficDisplayUnit(data.flatMap((d) => [d.netIn, d.netOut]));
-  const sv = (v) => Math.round(Math.max(0, Number(v) || 0) * scale * 100) / 100;
+  const sv = (v) => {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
+    return Math.round(Math.max(0, Number(v)) * scale * 100) / 100;
+  };
   const build = (c, reduce) => ({
     animation: !reduce, animationDuration: 650, animationEasing: "cubicOut",
     color: [c.green, c.primary],

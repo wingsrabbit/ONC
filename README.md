@@ -3,7 +3,7 @@
 > **服务器资源 + 网络质量** 统一状态中心 —— 一个公开状态页 + 一个管理后台；**品牌名称 / Logo 可自定义**，开箱即用。
 > 中心端 **单 Docker** 即可跑（内置 Caddy 自动 HTTPS），被监控机各跑一个轻量 agent。
 
-![version](https://img.shields.io/badge/version-v1.114-blue)
+![version](https://img.shields.io/badge/version-v1.115-blue)
 ![python](https://img.shields.io/badge/python-3.12-green)
 ![docker](https://img.shields.io/badge/docker-single--image-2496ED)
 ![license](https://img.shields.io/badge/license-MIT-orange)
@@ -33,7 +33,7 @@
 
 | 类别 | 特性 |
 |------|------|
-| 资源监控 | 每节点 CPU / 内存 / 磁盘 / 网络速率 / 负载 / 在线时长，实时值 + 近 24 小时历史曲线；网络速率按 bps/Kbps/Mbps/Gbps 显示 |
+| 资源监控 | 每节点 CPU / 内存 / 磁盘 / 网络速率 / 负载 / 在线时长，实时值 + 近 24 小时历史曲线；网络速率聚合所有 UP 的硬件设备网卡并按 bps/Kbps/Mbps/Gbps 显示 |
 | 网络探测 | ICMP / TCP / UDP / HTTP / HTTPS / DNS 六类；节点间组网状探测 + 对外目标探测 |
 | 公开页 | 对客只读主页（`/`）：节点状态 + 线路质量，免登录 |
 | 管理后台 | `/admin`（安装向导可自定义路径）：仪表盘、节点、任务、告警、用户、系统设置（admin / readonly 双角色）|
@@ -69,6 +69,7 @@
 
 - **Center**：单 Docker 镜像（多阶段：Node 构建前端 → Python 运行 + 内嵌 Caddy）。`supervisord` 同容器拉起 `gunicorn`（应用，8080）与 `caddy`（web，80/443，反代到 8080）。存储用 **SQLite**，架构精简（无需独立时序库 / 外置 nginx / WebSocket）。
 - **Agent**：装在每台被监控机，周期性拉任务 → 执行探测 + 采资源 → HTTP POST 上报。内置测试服务（HTTP/HTTPS/UDP echo），使节点间可互测应用层协议。
+- **网络速率口径**：Agent 使用 Linux per-interface 计数器，只汇总处于 UP 状态且由硬件设备支撑的接口。裸机网卡、bridge/bond 的物理成员以及 VM 内的 virtio/vmxnet/ENA 等设备网卡会计入；bridge、bond master、TAP、veth、Docker、loopback 与隧道等软件接口不计入，避免虚拟化宿主重复统计。
 
 ---
 
