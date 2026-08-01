@@ -3,6 +3,7 @@
    导出 DB 供组件 import 使用
    ============================================================ */
 import { formatUptimeDays } from "./i18n.js";
+import { formatTrafficRate } from "./traffic.js";
 
 // —— 阈值配色工具 —— //
 function latencyLevel(ms) {
@@ -27,14 +28,8 @@ export function fmtNum(v) {
 }
 /** 延迟显示（= fmtNum，固定 2 位小数） */
 export const fmtLatency = fmtNum;
-/** 流量：入参 MB/s，按量级自适应 MB/s · KB/s · B/s */
-export function fmtTraffic(mbps) {
-  const v = Number(mbps) || 0;
-  if (v >= 1) return v.toFixed(2) + " MB/s";
-  const kb = v * 1024;
-  if (kb >= 1) return kb.toFixed(1) + " KB/s";
-  return Math.round(v * 1024 * 1024) + " B/s";
-}
+/** 历史/API 入参为 legacy MiB/s；公开显示统一为 bps/Kbps/Mbps/Gbps。 */
+export const fmtTraffic = formatTrafficRate;
 /** 在线时长：入参为天（float），自适应 天 / 小时 / 分钟 */
 export function fmtUptime(days, lang = "zh") {
   return formatUptimeDays(days, lang);
@@ -202,12 +197,12 @@ function detailSeries(taskId, points) {
   return data;
 }
 
-// —— 节点资源历史（固定近 30 分钟，每 30s 一个点 = 60 点） —— //
+// —— 节点资源历史（mock：近 24 小时，每 15 分钟一个点 = 96 点） —— //
 function nodeHistory(node) {
   if (!node || node.status !== "online") return [];
   const n = node;
-  const points = 60;
-  const stepMs = 30 * 1000;
+  const points = 96;
+  const stepMs = 15 * 60 * 1000;
   const now = Date.now();
   const data = [];
   let cpu = n.cpu, mem = n.mem, disk = n.disk, ni = n.netIn, no = n.netOut;

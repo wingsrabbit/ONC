@@ -315,6 +315,13 @@ def public_task_detail(tid):
 
 @api_bp.get("/public/node/<nid>/history")
 def public_node_history(nid):
+    # ?range=24h → 15 分钟分桶聚合；保留 ?minutes= 原始点接口向后兼容。
+    rng = request.args.get("range")
+    if rng:
+        try:
+            return jsonify(db.get_node_history_bucketed(nid, rng))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
     return jsonify({"history": db.get_node_history(nid, _clamp_minutes(request.args.get("minutes")))})
 
 

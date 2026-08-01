@@ -6,7 +6,7 @@ import { useApp, ThemeToggle, Brand, LanguageSwitch, LookingGlassLinks } from ".
 import { Ic, Tag, StatusDot, Empty } from "../ui.jsx";
 import { DB, fmtTraffic, fmtUptime } from "../data.js";
 import { ResourceChart, TrafficChart } from "../charts.jsx";
-import { getNodeDetail, getNodeHistory } from "../api.js";
+import { getNodeDetail, getNodeHistoryRange } from "../api.js";
 
 const PROTO_COLORS = { ICMP: "blue", TCP: "green", UDP: "amber", HTTP: "blue", DNS: "green" };
 
@@ -58,7 +58,7 @@ export function NodeDetail({ id }) {
     let alive = true;
     async function load() {
       try {
-        const [detail, h] = await Promise.all([getNodeDetail(id), getNodeHistory(id, 30)]);
+        const [detail, h] = await Promise.all([getNodeDetail(id), getNodeHistoryRange(id, "24h")]);
         if (!alive) return;
         if (detail && detail.node) {
           setNode(detail.node);
