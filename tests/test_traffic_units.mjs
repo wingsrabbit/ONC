@@ -20,7 +20,8 @@ test("uses SI bit-rate units at each magnitude", () => {
   assert.equal(formatTrafficRate(1 / (1024 * 1024)), "8 bps");
   assert.equal(formatTrafficRate(1 / 1024), "8.2 Kbps");
   assert.equal(formatTrafficRate(125), "1.05 Gbps");
-  assert.equal(formatTrafficRate(null), "0 bps");
+  assert.equal(formatTrafficRate(null), "—");
+  assert.equal(formatTrafficRate(undefined), "—");
   assert.equal(formatTrafficRate(-1), "0 bps");
 });
 

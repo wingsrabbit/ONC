@@ -19,7 +19,7 @@ function normalize(raw, lang = "zh") {
     id: n.id, name: n.name, region: n.region || "", tags: n.tags || [], status: n.status,
     cpu: Math.round(n.cpu ?? 0), mem: Math.round(n.mem ?? 0), disk: Math.round(n.disk ?? 0),
     load: n.load ?? 0,
-    netIn: n.net_in ?? 0, netOut: n.net_out ?? 0,
+    netIn: n.net_in, netOut: n.net_out,
     uptimeDays: n.uptime_days ?? 0,
     ip: n.public_ip || "-", version: n.agent_version || "?",
     spark: (n.spark || []).map((v) => Math.round(v)),

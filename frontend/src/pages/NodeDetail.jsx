@@ -94,14 +94,11 @@ export function NodeDetail({ id }) {
   const uptime = Math.round(node.uptime_days ?? 0);
   // 资源历史 → 图表所需结构
   const resData = hist.map((d) => ({ ts: d.ts, cpu: Math.round(d.cpu ?? 0), mem: Math.round(d.mem ?? 0), disk: Math.round(d.disk ?? 0) }));
-  const netData = hist.map((d) => ({ ts: d.ts, netIn: d.net_in ?? 0, netOut: d.net_out ?? 0 }));
+  const netData = hist.map((d) => ({ ts: d.ts, netIn: d.net_in, netOut: d.net_out }));
 
   const cpu = Math.round(node.cpu ?? 0);
   const mem = Math.round(node.mem ?? 0);
   const disk = Math.round(node.disk ?? 0);
-  const netIn = +(node.net_in ?? 0).toFixed(1);
-  const netOut = +(node.net_out ?? 0).toFixed(1);
-
   return (
     <PublicShell>
       <button className="btn sm" style={{ marginBottom: 16 }} onClick={() => navigate("/")}><Ic name="chevLeft" size={15} />{t("node.backHome")}</button>

@@ -17,7 +17,8 @@ export function trafficDisplayUnit(values) {
 }
 
 export function formatTrafficRate(value) {
-  const stored = Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+  if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
+  const stored = Math.max(0, Number(value));
   const { unit, scale } = trafficDisplayUnit([stored]);
   const displayed = stored * scale;
   if (unit === "bps") return `${Math.round(displayed)} ${unit}`;
